@@ -166,8 +166,8 @@ final class ProgressController: NSObject {
         for (caption, field, y) in [("Processing speed", speedField, 98),
                                     ("Elapsed time", elapsedField, 76),
                                     ("Estimated remaining", remainingField, 54)] {
-            label(NSTextField(labelWithString: caption), NSRect(x: 16, y: y, width: 164, height: 18))
-            label(field, NSRect(x: 180, y: y, width: 144, height: 18),
+            label(NSTextField(labelWithString: caption), NSRect(x: 16, y: CGFloat(y), width: 164, height: 18))
+            label(field, NSRect(x: 180, y: CGFloat(y), width: 144, height: 18),
                   weight: .medium, alignment: .right, digits: true)
         }
         cancelButton.frame = NSRect(x: 16, y: 12, width: 308, height: 32)
@@ -184,6 +184,7 @@ final class ProgressController: NSObject {
     }
 
     private func setCancelButton(title: String, enabled: Bool) {
+        guard cancelButton.title != title || cancelButton.isEnabled != enabled else { return }
         cancelButton.title = title
         cancelButton.isEnabled = enabled
         cancelButton.bezelColor = enabled ? .systemRed : nil
