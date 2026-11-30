@@ -67,6 +67,17 @@ extractStream()
     cat >/dev/null
 }
 
+extractWithProgress()
+{
+    # XZ index metadata provides the uncompressed size, without decoding.
+    # An unavailable index is not an error here; the pipeline verifies it.
+    if totalBytes=$(LC_ALL=C xz --robot --list -- "$archive" 2>/dev/null |
+        /usr/bin/awk -F '\t' '$1 == "totals" { print $5; found=1 } END { if (!found) exit 1 }'); then
+        progressSetTotal "$totalBytes"
+    fi
+    decompressStream | progressStream | extractStream
+}
+
 # Extract each selected archive independently.
 for archive in "$@"; do
 
@@ -108,13 +119,12 @@ for archive in "$@"; do
     fi
     extractionFailed=0
     if [[ "$progressEnabled" -eq 1 ]]; then
-        # XZ index metadata provides the uncompressed size, without decoding.
-        # An unavailable index is not an error here; the pipeline verifies it.
-        if totalBytes=$(LC_ALL=C xz --robot --list -- "$archive" 2>/dev/null |
-            /usr/bin/awk -F '\t' '$1 == "totals" { print $5; found=1 } END { if (!found) exit 1 }'); then
-            progressSetTotal "$totalBytes"
-        fi
-        if ! decompressStream | progressStream | extractStream; then
+        if ! progressRun extractWithProgress; then
+            if progressCancelled; then
+                printf 'Extraction cancelled: %s\n' "$archive" >&2
+                printf 'Partial output: %s\n' "$destination" >&2
+                exit 130
+            fi
             progressErrors
             extractionFailed=1
         fi
