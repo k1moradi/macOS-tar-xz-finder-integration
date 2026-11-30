@@ -1,0 +1,486 @@
+diff --git a/AppInfo.plist b/AppInfo.plist
+index 5389183..7383fd6 100644
+--- a/AppInfo.plist
++++ b/AppInfo.plist
+@@ -13,9 +13,9 @@
+ 	<key>CFBundlePackageType</key>
+ 	<string>APPL</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>2.0</string>
++	<string>3.0</string>
+ 	<key>CFBundleVersion</key>
+-	<string>2</string>
++	<string>3</string>
+ 	<key>LSUIElement</key>
+ 	<true/>
+ 	<key>NSHighResolutionCapable</key>
+diff --git a/README.md b/README.md
+index d60df9d..0b5b169 100644
+--- a/README.md
++++ b/README.md
+@@ -1,19 +1,19 @@
+-# TAR XZ Progress 2 — macOS Finder Quick Actions
++# TAR XZ Progress 3 — macOS Finder Quick Actions
+ 
+ Native AppKit menu-bar progress for `Compress xz` and `Decompress xz`. The Automator gear is unchanged. No resident process is needed. Each job launches a separate accessory `.app` via Launch Services. Progress appears after roughly one second of helper runtime, then disappears at the end of the archive operation.
+ 
+ ## Install or upgrade
+ 
+-Extract the **whole** ZIP to a new directory, open Terminal in `TarXZProgress-v2`, and run:
++Extract the **whole** ZIP to a new directory, open Terminal in `TarXZProgress-v3`, and run:
+ 
+ ```sh
+ ./install.sh
+-./install.sh test
++./install.sh test-xz
+ ```
+ 
+ Finish any ongoing archive jobs and Finder copy operations first. The installer restarts Finder by default after refreshing Services; use `./install.sh install --no-restart-finder` to skip the restart. No sudo is needed. Existing Homebrew dependencies (`gnu-tar`, `xz`, `pv`) are reused; missing ones are installed if Homebrew is available. If Apple Command Line Tools are missing, the installer starts Apple's installation and asks you to rerun it afterwards. The helper is compiled and ad-hoc signed locally, not notarized. It is installed at `~/Library/Application Support/TarXZProgress/TarXZProgress.app`. Both workflows are replaced in `~/Library/Services/` without merging old bundles. The installer verifies the signature and installed workflow contents. Normal installation errors trigger rollback. A hard kill, power loss or interrupted filesystem operation may require manual recovery from the snapshot.
+ 
+-The ten-second test uses real `pv` with a rate-limited stream of zero bytes (no archive written). The helper acknowledges creation of its status item via a private temporary file. A PASS confirms the acknowledgement and numeric pv samples, not that the menu item was actually visible on the display. Check the menu bar visually. Then use Finder's Quick Actions on a sufficiently large selection; very short jobs may not display a bar.
++`test-xz` compresses a rate-limited stream of zero bytes with XZ (`-6 --threads=2` for a lightweight test; production settings are unchanged). It requires at least two increasing intermediate worker samples. The original `test` remains available to verify the pv-driven decompression indicator. No archive is written by either test. The helper acknowledges creation of its status item via a private temporary file. A PASS confirms the acknowledgement and numeric pv samples, not that the menu item was actually visible on the display. Check the menu bar visually. Then use Finder's Quick Actions on a sufficiently large selection; very short jobs may not display a bar.
+ 
+ ## Uninstall
+ 
+@@ -22,7 +22,7 @@ The ten-second test uses real `pv` with a rate-limited stream of zero bytes (no
+ # or ./install.sh uninstall
+ ```
+ 
+-This removes the helper from its active location and restores the original workflows (or removes them if absent before installation). For an exact match to the previously shipped v1 workflows, the original baseline is taken from the supplied `Backup.tar.xz`. For other pre-existing workflows, the actual pre-install copies are saved. The original baseline is retained across upgrades and uninstall/reinstall. Unrelated Services are untouched. Homebrew packages, diagnostics and recovery snapshots are deliberately retained; they can be removed manually after verifying recovery is no longer needed. Finder refresh/restart also happens on uninstall; `--no-restart-finder` is supported.
++This removes the helper from its active location and restores the original workflows (or removes them if absent before installation). For an exact match to the previously shipped v1 or v2 workflows, the original baseline is taken from the supplied `Backup.tar.xz`. For other pre-existing workflows, the actual pre-install copies are saved. The original baseline is retained across upgrades and uninstall/reinstall. Unrelated Services are untouched. Homebrew packages, diagnostics and recovery snapshots are deliberately retained; they can be removed manually after verifying recovery is no longer needed. Finder refresh/restart also happens on uninstall; `--no-restart-finder` is supported.
+ 
+ Backups are stored outside `~/Library/Services/` in `~/Library/Application Support/TarXZProgress Backups/`. `original-services/` is the baseline; each `transaction.*` directory contains a `manifest.tsv` and `previous/` with the numbered items that were present before that operation. A leftover `.installer-lock` after a hard interruption should only be removed after checking no installer is running. To restore a snapshot manually, close archive jobs, move current affected files aside, and copy each numbered item to the corresponding path in the manifest. Do not copy a backup folder wholesale into Services.
+ 
+@@ -30,6 +30,7 @@ Backups are stored outside `~/Library/Services/` in `~/Library/Application Suppo
+ 
+ ```sh
+ ./install.sh doctor
++./install.sh test-xz
+ ./install.sh test
+ tail -n 50 "$HOME/Library/Logs/TarXZProgress.log"
+ ```
+@@ -40,14 +41,14 @@ tail -n 50 "$HOME/Library/Logs/TarXZProgress.log"
+ 
+ - Original XZ settings, direct streaming, atomic archive replacement, extraction collision handling and stream draining are retained. There are no intermediate uncompressed archives.
+ - Missing helper/pv or synchronous Launch Services rejection: fall back to original direct pipeline. Asynchronous launch failure can leave the progress pipeline active without a visible UI; archive processing still proceeds. The missing acknowledgement is logged for jobs lasting at least four seconds. `export TAR_XZ_PROGRESS=0` after the workflow's PATH line restores the original direct pipeline with no size scan or progress stage.
+-- Compression totals are apparent-size estimates (`du -A`), not exact TAR lengths. Decompression totals are retrieved from XZ metadata. The bar remains at most 99% while the job is active, and can reach that cap early. Rate and ETA describe stream transfer, not exact completion time.
++- Compression totals are obtained from GNU tar itself (`--file=/dev/null --totals`); GNU tar skips regular file payload reads in this mode without sparse options. The count includes archive headers and padding, but concurrent source changes can invalidate it. Compression uses XZ’s own `--verbose` progress from a private pseudo-terminal attached only to stderr. The binary stdin/stdout pipeline is unchanged; no pv stage for compression. XZ uses worker progress internally, although its human-readable sizes are rounded. If the estimate is exceeded beyond rounding tolerance, the UI becomes indeterminate. Decompression retains pv and XZ metadata totals. The bar remains at most 99% while the job is active. Rate and ETA remain estimates.
+ - One private directory per job; the application checks both the workflow PID and job directory. No shared UI state or custom cancellation. Hard-killed workflows may leave temporary directories; the app normally exits when its workflow dies. Do not install/uninstall during running jobs. Concurrent jobs targeting the same archive retain the original semantics.
+-- The added `pv` stage and compression size scan have overhead; no throughput benchmark has been performed.
++- Compression adds a GNU tar metadata scan and a lightweight stderr-only monitor. Decompression retains the pv stage. No throughput benchmark has been performed.
+ 
+ ## Source files
+ 
+-`Services/` contains updated workflow bundles; `OriginalServices/` and `LegacyServices/` are the exact supplied original and previously installed bundles, used for recovery/migration. `scripts/` contains the readable embedded scripts. `workflows.patch` is a small patch against the previously installed v1 bundles; `installer-v2.patch` shows the changes to the earlier helper and installer, including new source files. Prefer the installer, not manual patching. `AppInfo.plist` configures the accessory app, `TarXZProgress.swift` is the AppKit helper and `progress.sh` is the optional Bash integration.
++`Services/` contains updated workflow bundles; `OriginalServices/`, `LegacyServices/` and `PreviousServices/` are the original, v1 and v2 bundles used for recovery/migration. `scripts/` contains readable embedded scripts. `v3.patch` contains source and workflow changes against V2 (excluding historical recovery copies). `XZProgress.c` is the stderr-only XZ monitor, compiled locally using Apple clang. `AppInfo.plist` and `TarXZProgress.swift` define the accessory app. `progress.sh` provides optional Bash integration. Prefer the installer over manual patching.
+ 
+ ## Validation
+ 
+-Linux: Bash syntax and Swift frontend syntax parsing (not AppKit type-checking), plist metadata comparison, workflow patch dry run, and simulated installer lifecycle/rollback tests (v1 migration, repeat upgrade, failure during replacement, compiler failure, restoration of the original workflows, unrelated Services preservation, and fresh install/uninstall). Actual AppKit compilation, Launch Services GUI launch, Services cache refresh and Finder execution require macOS. The exact reason v1 failed cannot be proven from the archived workflows alone. Use the local test and diagnostics to isolate any remaining issue.
++V3 was tested on Linux using actual GNU tar and XZ: strict C compiler warnings, increasing intermediate worker progress samples, archive round trip, exact TAR totals for a directory with hundreds of small files and long filenames, and propagation of an XZ failure. Bash syntax, Swift frontend parsing (not AppKit type checking), workflow XML and package integrity were checked. The V2 installer transaction design is retained, but the V3 installer and PTY behavior require a macOS runtime test. There is no claim of macOS validation or performance benchmarking. The human-readable XZ progress format is not a stable machine-readable API; future XZ versions may require updating the parser. If no samples are emitted, the UI should remain indeterminate until a sample arrives, and `test-xz` will fail.
+diff --git a/Services/Compress xz.workflow/Contents/document.wflow b/Services/Compress xz.workflow/Contents/document.wflow
+index e8b8566..18b9fc5 100644
+--- a/Services/Compress xz.workflow/Contents/document.wflow	
++++ b/Services/Compress xz.workflow/Contents/document.wflow	
+@@ -198,14 +198,14 @@ trap 'exit 129' HUP
+ tarStream()
+ {
+     gtar --create \
+-         --file=- \
++         "$@" \
+          --directory="$parentDirectory" \
+          -- "${sourceNames[@]}"
+ }
+ 
+ compressStream()
+ {
+-    xz --compress \
++    "$@" --compress \
+        --stdout \
+        -9e \
+        --threads=0 \
+@@ -219,18 +219,23 @@ if declare -F progressStart &gt;/dev/null; then
+ fi
+ 
+ if [[ "$progressEnabled" -eq 1 ]]; then
+-    # Apparent size is only an estimate: TAR adds headers and padding.
+-    # A failed metadata scan leaves the bar indeterminate without failing the job.
+-    if totalBytes=$(/usr/bin/du -A -k -s -c -- "$@" 2&gt;/dev/null |
+-        /usr/bin/awk 'END { if ($1 ~ /^[0-9]+$/) printf "%.0f\n", $1 * 1024; else exit 1 }'); then
++    # GNU tar's /dev/null dry run counts the actual TAR layout (including
++    # headers and padding) without creating an archive or reading file payloads.
++    # Concurrent source changes can still invalidate this advisory total.
++    if totalBytes=$(LC_ALL=C tarStream --file=/dev/null --totals 2&gt;&amp;1); then
++        totalBytes=$(printf '%s\n' "$totalBytes" |
++            /usr/bin/awk '/^Total bytes written: [0-9]+/ { print $4 }')
+         progressSetTotal "$totalBytes"
+     fi
+-    if ! tarStream | progressStream | compressStream; then
+-        progressErrors
++    # Measure XZ worker progress, not bytes queued in its input buffers.
++    if ! tarStream --file=- | compressStream progressCompress; then
++        if [[ -s "$progressDirectory/xz-stderr" ]]; then
++            cat "$progressDirectory/xz-stderr" &gt;&amp;2 || :
++        fi
+         fail "Compression failed: $archive"
+     fi
+ else
+-    tarStream | compressStream
++    tarStream --file=- | compressStream xz
+ fi
+ 
+ # Atomically replace any existing archive after successful compression.
+diff --git a/TarXZProgress.swift b/TarXZProgress.swift
+index e95852d..2d34d8b 100644
+--- a/TarXZProgress.swift
++++ b/TarXZProgress.swift
+@@ -144,7 +144,10 @@ final class ProgressController: NSObject {
+         }
+         let rate = elapsed - lastSampleTime > 3 ? 0 : previousRate
+         let total = totalBytes()
+-        let fraction = total.map { min(bytes / $0, 0.99) }
++        // An invalidated estimate must not pin the indicator at 99%.
++        // XZ's human-readable samples are rounded, so allow a small tolerance.
++        let estimateExceeded = estimated && (total.map { bytes > $0 + max(1048576, $0 * 0.001) } ?? false)
++        let fraction = (estimateExceeded || sample == nil && previousBytes == 0) ? nil : total.map { min(bytes / $0, 0.99) }
+         let label = fraction.map { "\(estimated ? "~" : "")\(Int($0 * 100))%" } ?? "…"
+         let button = item?.button
+         button?.image = progressImage(fraction: fraction)
+@@ -153,9 +156,9 @@ final class ProgressController: NSObject {
+         button?.setAccessibilityLabel("\(operation) \(archiveName), \(label)")
+         let reachedTotal = total.map { bytes >= $0 } ?? false
+         let eta = total.flatMap { rate > 0 && bytes < $0 ? duration(($0 - bytes) / rate) : nil } ?? "—"
+-        let status = reachedTotal ? "Still processing / finalizing…" : (sample == nil ? "Preparing / waiting for data…" : "Processing…")
++        let status = estimateExceeded ? "Processing… (size estimate exceeded)" : (reachedTotal ? "Still processing / finalizing…" : (sample == nil ? "Preparing / waiting for data…" : "Processing…"))
+         let lines = ["\(operation): \(archiveName)", status,
+-                     "Transferred: \(bytesText(bytes))" + (total.map { " / \(estimated ? "~" : "")\(bytesText($0))" } ?? ""),
++                     "\(estimated ? "Compressed input" : "Transferred"): \(bytesText(bytes))" + (total.map { " / \(estimated ? "~" : "")\(bytesText($0))" } ?? ""),
+                      "Speed: \(bytesText(rate))/s", "Elapsed: \(duration(elapsed))", "Estimated remaining: \(eta)"]
+         for (index, line) in lines.enumerated() { item?.menu?.item(at: index)?.title = line }
+     }
+diff --git a/XZProgress.c b/XZProgress.c
+new file mode 100644
+index 0000000..6b3132e
+--- /dev/null
++++ b/XZProgress.c
+@@ -0,0 +1,145 @@
++/* Give only XZ's diagnostic stream a terminal, never its binary stdin/stdout.
++ * XZ then reports its own worker progress. The parent owns the PTY and reaps
++ * the child; no polling signals or additional archive-data copies are needed. */
++#define _DEFAULT_SOURCE 1
++#define _DARWIN_C_SOURCE 1
++#include <errno.h>
++#include <math.h>
++#include <poll.h>
++#include <signal.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#ifdef __APPLE__
++#include <util.h>
++#else
++#include <pty.h>
++#endif
++
++static volatile sig_atomic_t pendingSignal;
++static void rememberSignal(int signalNumber) { pendingSignal = signalNumber; }
++
++static void publishSample(const char *line, FILE *samples)
++{
++    /* LC_ALL=C fixes the decimal separator and binary unit names. XZ prints
++     * compressed / uncompressed sizes, even when stdin has unknown length. */
++    const char *separator = strchr(line, '/');
++    double value;
++    char unit[8], ratioMarker;
++    if (!separator || !strchr(line, '%') ||
++        sscanf(separator + 1, " %lf %7s %c", &value, unit, &ratioMarker) != 3 ||
++        (ratioMarker != '=' && ratioMarker != '>') || !isfinite(value) || value < 0)
++        return;
++    const char *const units[] = {"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
++    double multiplier = 1;
++    for (size_t index = 0; index < sizeof units / sizeof units[0]; ++index) {
++        if (strcmp(unit, units[index]) == 0) {
++            /* Samples are advisory; a failed write must not stop compression. */
++            if (isfinite(value * multiplier)) {
++                (void)fprintf(samples, "%.0f\n", value * multiplier);
++                (void)fflush(samples);
++            }
++            return;
++        }
++        multiplier *= 1024;
++    }
++}
++
++static int directFallback(char **arguments)
++{
++    fprintf(stderr, "Progress unavailable: cannot initialize XZ progress monitor.\n");
++    execvp(arguments[0], arguments);
++    perror("xz");
++    return 127;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc < 5) return 2;
++    /* argv: bytes-file, diagnostic-file, xz, original xz arguments... */
++    FILE *samples = fopen(argv[1], "w");
++    FILE *diagnostics = fopen(argv[2], "w");
++    int master, slave;
++    if (!samples || !diagnostics || openpty(&master, &slave, NULL, NULL, NULL) != 0) {
++        if (samples) fclose(samples);
++        if (diagnostics) fclose(diagnostics);
++        return directFallback(argv + 3);
++    }
++    struct sigaction action = {0};
++    action.sa_handler = rememberSignal;
++    sigemptyset(&action.sa_mask);
++    if (sigaction(SIGINT, &action, NULL) || sigaction(SIGTERM, &action, NULL) ||
++        sigaction(SIGHUP, &action, NULL)) {
++        close(master); close(slave); fclose(samples); fclose(diagnostics);
++        return directFallback(argv + 3);
++    }
++    const pid_t child = fork();
++    if (child < 0) {
++        close(master); close(slave); fclose(samples); fclose(diagnostics);
++        return directFallback(argv + 3);
++    }
++    if (child == 0) {
++        /* Do not inherit the monitor's signal handlers during exec setup. */
++        (void)signal(SIGINT, SIG_DFL);
++        (void)signal(SIGTERM, SIG_DFL);
++        (void)signal(SIGHUP, SIG_DFL);
++        close(master);
++        close(fileno(samples)); close(fileno(diagnostics));
++        if (dup2(slave, STDERR_FILENO) < 0) _exit(126);
++        if (slave != STDERR_FILENO) close(slave);
++        /* Reuse argv slots to insert --verbose without a separate allocation. */
++        argv[2] = argv[3];
++        argv[3] = "--verbose";
++        execvp(argv[2], argv + 2);
++        perror("xz");
++        _exit(127);
++    }
++    close(slave);
++    /* Only XZ owns the data-pipeline ends; early exit propagates normally. */
++    close(STDIN_FILENO); close(STDOUT_FILENO);
++    char buffer[4096], line[1024];
++    size_t length = 0;
++    int oversized = 0;
++    for (;;) {
++        if (pendingSignal) {
++            const int signalNumber = pendingSignal;
++            pendingSignal = 0;
++            (void)kill(child, signalNumber);
++        }
++        struct pollfd descriptor = {.fd = master, .events = POLLIN};
++        const int ready = poll(&descriptor, 1, 200);
++        if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
++        if (ready < 0) break;
++        const ssize_t count = read(master, buffer, sizeof buffer);
++        if (count < 0 && errno == EINTR) continue;
++        if (count <= 0) break; /* PTY EOF is EIO on some systems. */
++        (void)fwrite(buffer, 1, (size_t)count, diagnostics);
++        (void)fflush(diagnostics);
++        for (ssize_t index = 0; index < count; ++index) {
++            const char character = buffer[index];
++            if (character == '\r' || character == '\n') {
++                if (length && !oversized) {
++                    line[length] = '\0';
++                    publishSample(line, samples);
++                }
++                length = 0; oversized = 0;
++            } else if (length < sizeof line - 1) line[length++] = character;
++            else oversized = 1;
++        }
++    }
++    close(master); fclose(samples); fclose(diagnostics);
++    int status;
++    for (;;) {
++        if (pendingSignal) {
++            const int signalNumber = pendingSignal;
++            pendingSignal = 0;
++            (void)kill(child, signalNumber);
++        }
++        if (waitpid(child, &status, 0) == child) break;
++        if (errno != EINTR) { perror("waitpid"); return 1; }
++    }
++    return WIFEXITED(status) ? WEXITSTATUS(status) :
++           WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 1;
++}
+diff --git a/install.sh b/install.sh
+index 66a33c4..1836ed1 100755
+--- a/install.sh
++++ b/install.sh
+@@ -8,11 +8,12 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+ warn() { printf 'Warning: %s\n' "$*" >&2; }
+ usage() {
+     cat <<'USAGE'
+-Usage: ./install.sh [install|uninstall|doctor|test] [--no-restart-finder]
++Usage: ./install.sh [install|uninstall|doctor|test|test-xz] [--no-restart-finder]
+   install    Install/upgrade helper, dependencies and both Quick Actions (default).
+   uninstall  Remove helper and restore pre-install workflows (or their absence).
+   doctor     Check installed files, dependencies and signature; show diagnostics.
+   test       Display a real pv-driven progress bar for approximately 10 seconds.
++  test-xz    Verify XZ worker progress during a rate-limited compression test.
+ USAGE
+ }
+ operation="${1:-install}"
+@@ -22,7 +23,7 @@ restartFinder=1
+ if [[ "$operation" == --no-restart-finder ]]; then operation=install; restartFinder=0; fi
+ if [[ "${1:-}" == --no-restart-finder ]]; then restartFinder=0; shift; fi
+ [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+-case "$operation" in install|uninstall|doctor|test) ;; *) usage >&2; exit 2;; esac
++case "$operation" in install|uninstall|doctor|test|test-xz) ;; *) usage >&2; exit 2;; esac
+ [[ "$(uname -s)" == Darwin ]] || fail 'This installer requires macOS.'
+ [[ "$EUID" -ne 0 ]] || fail 'Run as your own logged-in user, without sudo.'
+ sourceDirectory="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+@@ -75,6 +76,7 @@ runDoctor() {
+     if [[ -r "$supportDirectory/progress.sh" ]] && /bin/bash -n "$supportDirectory/progress.sh" &&
+        /usr/bin/cmp -s "$sourceDirectory/progress.sh" "$supportDirectory/progress.sh" &&
+        /usr/bin/cmp -s "$sourceDirectory/AppInfo.plist" "$app/Contents/Info.plist" &&
++       [[ -x "$supportDirectory/xz-progress" ]] && /usr/bin/codesign --verify --strict "$supportDirectory/xz-progress" &&
+        [[ -x "$app/Contents/MacOS/TarXZProgress" ]] && /usr/bin/codesign --verify --strict "$app"; then
+         printf 'Helper, shell support and code signature: OK\n'
+     else warn 'Helper installation invalid.'; failures=1; fi
+@@ -107,7 +109,29 @@ runTest() {
+     printf 'PASS: helper acknowledged status item and pv emitted byte counts. Confirm that you saw the indicator.\n'
+ }
+ 
+-case "$operation" in doctor) runDoctor; exit $?;; test) runTest; exit $?;; esac
++runXZTest() {
++    runDoctor || fail 'Repair the installation before testing.'
++    source "$supportDirectory/progress.sh"
++    trap 'progressStop' EXIT
++    trap 'exit 130' INT
++    trap 'exit 143' TERM
++    trap 'exit 129' HUP
++    progressStart Compressing 'XZ worker progress self-test'
++    [[ "$progressEnabled" -eq 1 ]] || fail "Could not start helper. Check $logFile"
++    progressSetTotal 10485760
++    printf 'Watch for increasing percentages over the next 10 seconds.\n'
++    if ! /bin/dd if=/dev/zero bs=1048576 count=10 2>/dev/null |
++        pv --quiet --rate-limit 1048576 |
++        progressCompress --compress --stdout -6 --threads=2 >/dev/null; then
++        [[ ! -s "$progressDirectory/xz-stderr" ]] || cat "$progressDirectory/xz-stderr" >&2
++        fail 'XZ compression self-test failed.'
++    fi
++    [[ -f "$progressDirectory/ready" ]] || fail "Helper did not acknowledge status-item creation. Check $logFile"
++    /usr/bin/awk '$1 ~ /^[0-9]+$/ && $1 > 0 && $1 < 10485760 && $1 > previous { previous=$1; ++count } END { exit !(count >= 2) }' "$progressDirectory/bytes" || fail 'XZ did not emit at least two increasing intermediate progress samples.'
++    printf 'PASS: XZ emitted increasing intermediate worker progress samples. Confirm the menu bar moved.\n'
++}
++
++case "$operation" in doctor) runDoctor; exit $?;; test) runTest; exit $?;; test-xz) runXZTest; exit $?;; esac
+ 
+ # Complete all archive jobs and Finder copy operations before installing/uninstalling.
+ mkdir -p "$servicesDirectory" "$backupDirectory"
+@@ -158,6 +182,7 @@ if [[ ! -d "$baseline" ]]; then
+         if [[ -e "$current" ]]; then
+             checkWorkflow "$current" || fail "Invalid existing workflow: $current"
+             if /usr/bin/diff -qr "$sourceDirectory/LegacyServices/$name" "$current" >/dev/null ||
++               /usr/bin/diff -qr "$sourceDirectory/PreviousServices/$name" "$current" >/dev/null ||
+                /usr/bin/diff -qr "$sourceDirectory/Services/$name" "$current" >/dev/null; then
+                 /usr/bin/ditto "$sourceDirectory/OriginalServices/$name" "$snapshot/staged/baseline/$name"
+             else
+@@ -191,6 +216,9 @@ if [[ "$operation" == install ]]; then
+     /usr/bin/plutil -lint "$stagedApp/Contents/Info.plist" >/dev/null
+     /usr/bin/xcrun swiftc -swift-version 5 -parse-as-library -O -framework AppKit \
+         "$sourceDirectory/TarXZProgress.swift" -o "$stagedApp/Contents/MacOS/TarXZProgress"
++    /usr/bin/xcrun clang -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror \
++        "$sourceDirectory/XZProgress.c" -o "$stagedSupport/xz-progress"
++    /usr/bin/codesign --force --sign - "$stagedSupport/xz-progress"
+     /usr/bin/codesign --force --sign - "$stagedApp"
+     /usr/bin/codesign --verify --strict "$stagedApp"
+     cp "$sourceDirectory/progress.sh" "$stagedSupport/progress.sh"
+@@ -223,7 +251,7 @@ committed=1
+ refreshServices
+ printf '\n%s completed. Recovery snapshot: %s\n' "$operation" "$snapshot"
+ if [[ "$operation" == install ]]; then
+-    printf 'Run ./install.sh test to verify the menu bar indicator, then test from Finder.\n'
++    printf 'Run ./install.sh test-xz to verify compression progress, then test from Finder.\n'
+ else
+     printf 'Original workflows restored (or removed if originally absent). Backups, logs and Homebrew dependencies retained.\n'
+ fi
+diff --git a/progress.sh b/progress.sh
+index 8625ccf..749e7a8 100644
+--- a/progress.sh
++++ b/progress.sh
+@@ -23,7 +23,11 @@ progressStart()
+         progressLog 'Application helper missing; using direct pipeline.'
+         return 0
+     fi
+-    if ! command -v pv >/dev/null; then
++    if [[ "$operation" == Compressing && ! -x "$HOME/Library/Application Support/TarXZProgress/xz-progress" ]]; then
++        progressLog 'XZ progress monitor missing; using direct pipeline.'
++        return 0
++    fi
++    if [[ "$operation" != Compressing ]] && ! command -v pv >/dev/null; then
+         progressLog 'pv missing from workflow PATH; using direct pipeline.'
+         return 0
+     fi
+@@ -71,6 +75,12 @@ progressStream()
+     LC_ALL=C pv --numeric --bytes --interval 1 2> "$progressDirectory/bytes"
+ }
+ 
++progressCompress()
++{
++    LC_ALL=C "$HOME/Library/Application Support/TarXZProgress/xz-progress" \
++        "$progressDirectory/bytes" "$progressDirectory/xz-stderr" xz "$@"
++}
++
+ progressErrors()
+ {
+     # Report pv diagnostics only on a failed pipeline, not its numeric samples.
+diff --git a/scripts/compress.sh b/scripts/compress.sh
+index a5d6975..b219c89 100644
+--- a/scripts/compress.sh
++++ b/scripts/compress.sh
+@@ -137,14 +137,14 @@ trap 'exit 129' HUP
+ tarStream()
+ {
+     gtar --create \
+-         --file=- \
++         "$@" \
+          --directory="$parentDirectory" \
+          -- "${sourceNames[@]}"
+ }
+ 
+ compressStream()
+ {
+-    xz --compress \
++    "$@" --compress \
+        --stdout \
+        -9e \
+        --threads=0 \
+@@ -158,18 +158,23 @@ if declare -F progressStart >/dev/null; then
+ fi
+ 
+ if [[ "$progressEnabled" -eq 1 ]]; then
+-    # Apparent size is only an estimate: TAR adds headers and padding.
+-    # A failed metadata scan leaves the bar indeterminate without failing the job.
+-    if totalBytes=$(/usr/bin/du -A -k -s -c -- "$@" 2>/dev/null |
+-        /usr/bin/awk 'END { if ($1 ~ /^[0-9]+$/) printf "%.0f\n", $1 * 1024; else exit 1 }'); then
++    # GNU tar's /dev/null dry run counts the actual TAR layout (including
++    # headers and padding) without creating an archive or reading file payloads.
++    # Concurrent source changes can still invalidate this advisory total.
++    if totalBytes=$(LC_ALL=C tarStream --file=/dev/null --totals 2>&1); then
++        totalBytes=$(printf '%s\n' "$totalBytes" |
++            /usr/bin/awk '/^Total bytes written: [0-9]+/ { print $4 }')
+         progressSetTotal "$totalBytes"
+     fi
+-    if ! tarStream | progressStream | compressStream; then
+-        progressErrors
++    # Measure XZ worker progress, not bytes queued in its input buffers.
++    if ! tarStream --file=- | compressStream progressCompress; then
++        if [[ -s "$progressDirectory/xz-stderr" ]]; then
++            cat "$progressDirectory/xz-stderr" >&2 || :
++        fi
+         fail "Compression failed: $archive"
+     fi
+ else
+-    tarStream | compressStream
++    tarStream --file=- | compressStream xz
+ fi
+ 
+ # Atomically replace any existing archive after successful compression.

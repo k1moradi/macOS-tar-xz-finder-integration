@@ -1,0 +1,19 @@
+# macOS metadata
+.DS_Store
+._*
+.AppleDouble
+
+# Build artifacts
+build/
+.build/
+*.o
+*.dSYM/
+*.app/
+
+# Temporary files
+*.tmp
+*.log
+
+# Distribution archives
+*.zip
+*.tar.xz
