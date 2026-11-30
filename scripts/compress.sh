@@ -122,10 +122,10 @@ temporaryArchive=$(
 # Remove incomplete temporary archives on failure or interruption.
 cleanup()
 {
-    rm -f -- "$temporaryArchive" || :
     if [[ "$progressEnabled" -eq 1 ]]; then
         progressStop
     fi
+    rm -f -- "$temporaryArchive" || :
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -157,7 +157,8 @@ if declare -F progressStart >/dev/null; then
     progressStart Compressing "$archiveName"
 fi
 
-if [[ "$progressEnabled" -eq 1 ]]; then
+compressWithProgress()
+{
     # GNU tar's /dev/null dry run counts the actual TAR layout (including
     # headers and padding) without creating an archive or reading file payloads.
     # Concurrent source changes can still invalidate this advisory total.
@@ -167,7 +168,15 @@ if [[ "$progressEnabled" -eq 1 ]]; then
         progressSetTotal "$totalBytes"
     fi
     # Measure XZ worker progress, not bytes queued in its input buffers.
-    if ! tarStream --file=- | compressStream progressCompress; then
+    tarStream --file=- | compressStream progressCompress
+}
+
+if [[ "$progressEnabled" -eq 1 ]]; then
+    if ! progressRun compressWithProgress; then
+        if progressCancelled; then
+            printf 'Compression cancelled: %s\n' "$archive" >&2
+            exit 130
+        fi
         if [[ -s "$progressDirectory/xz-stderr" ]]; then
             cat "$progressDirectory/xz-stderr" >&2 || :
         fi
