@@ -3,6 +3,7 @@
 progressDirectory=""
 progressEnabled=0
 progressStartTime=0
+progressWorker=""
 
 progressLog()
 {
@@ -37,8 +38,10 @@ progressStart()
         progressLog 'Cannot create private progress directory.'
         return 0
     fi
-    if ! (umask 077; : > "$progressDirectory/bytes") 2>/dev/null; then
-        progressLog 'Cannot create progress sample file.'
+    if ! (umask 077; : > "$progressDirectory/bytes" &&
+        printf 'cancel\n' > "$progressDirectory/cancel-token" &&
+        printf 'finish\n' > "$progressDirectory/finish-token") 2>/dev/null; then
+        progressLog 'Cannot create progress sample or decision files.'
         progressStop
         return 0
     fi
@@ -57,6 +60,77 @@ progressStart()
     fi
     progressStartTime=$SECONDS
     progressEnabled=1
+    return 0
+}
+
+progressCancelled()
+{
+    [[ -n "$progressDirectory" && "$progressDirectory/decision" -ef "$progressDirectory/cancel-token" ]]
+}
+
+progressWorkerRunning()
+{
+    # Only the owning shell consults its own job table. Never signal a PID
+    # supplied by the UI or enumerate unrelated processes.
+    local runningWorker
+    for runningWorker in $(jobs -pr; jobs -ps); do
+        [[ "$runningWorker" != "$progressWorker" ]] || return 0
+    done
+    return 1
+}
+
+progressTerminateWorker()
+{
+    [[ -n "$progressWorker" ]] || return 0
+    if progressWorkerRunning; then
+        # The background subshell leads its own process group. Its pipeline
+        # has job control disabled, so all pipeline stages share that group.
+        kill -TERM -- "-$progressWorker" 2>/dev/null || :
+        # A stopped group must continue to receive the pending termination.
+        kill -CONT -- "-$progressWorker" 2>/dev/null || :
+    fi
+    wait "$progressWorker" 2>/dev/null || :
+    progressWorker=""
+    return 0
+}
+
+progressRun()
+{
+    # Bash 3.2 job control assigns a dedicated process group, even without a
+    # terminal. Keep the parent in charge of all cleanup and publication.
+    local result=0 monitorWasEnabled=0
+    progressCancelled && return 130
+    [[ "$-" != *m* ]] || monitorWasEnabled=1
+    set -m
+    (
+        set +m
+        trap - EXIT
+        trap 'exit 130' INT TERM HUP
+        "$@"
+    ) &
+    progressWorker=$!
+
+    while progressWorkerRunning; do
+        if progressCancelled; then
+            progressTerminateWorker
+            [[ "$monitorWasEnabled" -eq 1 ]] || set +m
+            return 130
+        fi
+        /bin/sleep 0.2
+    done
+    wait "$progressWorker" || result=$?
+    progressWorker=""
+    [[ "$monitorWasEnabled" -eq 1 ]] || set +m
+    progressCancelled && return 130
+    [[ "$result" -eq 0 ]] || return "$result"
+
+    # Claim the completion decision before the caller can publish an archive.
+    # Hard-link creation is atomic and cannot replace a cancellation request.
+    if ! /bin/ln "$progressDirectory/finish-token" "$progressDirectory/decision" 2>/dev/null; then
+        progressCancelled && return 130
+        progressLog 'Cannot claim finalization decision; refusing to publish output.'
+        return 1
+    fi
     return 0
 }
 
@@ -93,6 +167,8 @@ progressErrors()
 
 progressStop()
 {
+    # Reap a running pipeline before deleting its private files.
+    progressTerminateWorker
     # The helper notices the removed directory (or dead workflow) and exits.
     # Do not signal a possibly recycled PID or block archive completion on UI.
     if [[ -n "$progressDirectory" ]]; then
