@@ -171,6 +171,8 @@ final class ProgressController: NSObject {
                   weight: .medium, alignment: .right, digits: true)
         }
         cancelButton.frame = NSRect(x: 16, y: 12, width: 308, height: 32)
+        cancelButton.setButtonType(.momentaryPushIn)
+        cancelButton.isBordered = true
         cancelButton.bezelStyle = .rounded
         cancelButton.target = self
         cancelButton.action = #selector(requestCancellation(_:))
