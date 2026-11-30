@@ -91,6 +91,11 @@ runDoctor() {
     return "$failures"
 }
 
+runTestStream() {
+    /bin/dd if=/dev/zero bs=1048576 count=10 2>/dev/null |
+        LC_ALL=C pv --numeric --bytes --interval 1 --rate-limit 1048576 2> "$progressDirectory/bytes" >/dev/null
+}
+
 runTest() {
     runDoctor || fail 'Repair the installation before testing.'
     source "$supportDirectory/progress.sh"
@@ -102,11 +107,19 @@ runTest() {
     [[ "$progressEnabled" -eq 1 ]] || fail "Could not start helper. Check $logFile"
     progressSetTotal 10485760
     printf 'Watch the menu bar for the next 10 seconds. Click the indicator for details.\n'
-    /bin/dd if=/dev/zero bs=1048576 count=10 2>/dev/null |
-        LC_ALL=C pv --numeric --bytes --interval 1 --rate-limit 1048576 2> "$progressDirectory/bytes" >/dev/null
+    if ! progressRun runTestStream; then
+        if progressCancelled; then printf 'Self-test cancelled.\n'; exit 130; fi
+        fail 'pv self-test failed.'
+    fi
     [[ -f "$progressDirectory/ready" ]] || fail "Helper did not acknowledge status-item creation. Check $logFile"
     /usr/bin/awk '/^[[:space:]]*[0-9]+[[:space:]]*$/ && $1 > 0 { found=1 } END { exit !found }' "$progressDirectory/bytes" || fail 'pv did not emit numeric byte samples.'
     printf 'PASS: helper acknowledged status item and pv emitted byte counts. Confirm that you saw the indicator.\n'
+}
+
+runXZTestStream() {
+    /bin/dd if=/dev/zero bs=1048576 count=10 2>/dev/null |
+        pv --quiet --rate-limit 1048576 |
+        progressCompress --compress --stdout -6 --threads=2 >/dev/null
 }
 
 runXZTest() {
@@ -120,9 +133,8 @@ runXZTest() {
     [[ "$progressEnabled" -eq 1 ]] || fail "Could not start helper. Check $logFile"
     progressSetTotal 10485760
     printf 'Watch for increasing percentages over the next 10 seconds.\n'
-    if ! /bin/dd if=/dev/zero bs=1048576 count=10 2>/dev/null |
-        pv --quiet --rate-limit 1048576 |
-        progressCompress --compress --stdout -6 --threads=2 >/dev/null; then
+    if ! progressRun runXZTestStream; then
+        if progressCancelled; then printf 'XZ self-test cancelled.\n'; exit 130; fi
         [[ ! -s "$progressDirectory/xz-stderr" ]] || cat "$progressDirectory/xz-stderr" >&2
         fail 'XZ compression self-test failed.'
     fi
