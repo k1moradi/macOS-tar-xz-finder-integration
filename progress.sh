@@ -107,7 +107,7 @@ progressRun()
         trap - EXIT
         trap 'exit 130' INT TERM HUP
         "$@"
-    ) &
+    ) 2>&3 3>&- &
     progressWorker=$!
 
     while progressWorkerRunning; do
@@ -132,7 +132,9 @@ progressRun()
         return 1
     fi
     return 0
-}
+# Bash emits asynchronous job notifications on the parent shell stderr.
+# Keep worker diagnostics on the original stderr.
+} 3>&2 2>/dev/null
 
 progressSetTotal()
 {
